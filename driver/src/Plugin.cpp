@@ -31,6 +31,20 @@
 #include <kern/clock.h>
 #include "RequestPolicy.hpp"
 #include <libkern/c++/OSBoolean.h>
+// IOHIDSystem's event state (cursor location and registered screens) is private
+// in the SDK header. Access control is relaxed for this header only; the class
+// layout is unchanged.
+#define private public
+#include "IOHIDSystem15.h"
+#undef private
+#if defined(__x86_64__)
+// Layout of the Sequoia IOHIDSystem object (macOS 15.x, x86_64). The keyboard
+// route reads these fields, so refuse to build if the headers do not match.
+static_assert(sizeof(IOHIDSystem)==432,"Unexpected IOHIDSystem layout");
+static_assert(offsetof(IOHIDSystem,evg)==208,"Unexpected IOHIDSystem::evg offset");
+static_assert(offsetof(IOHIDSystem,evScreen)==224,"Unexpected IOHIDSystem::evScreen offset");
+static_assert(offsetof(IOHIDSystem,screens)==232,"Unexpected IOHIDSystem::screens offset");
+#endif
 // x86_64 layouts from the 23J631 and 24H232 IOGraphics dSYMs.
 static_assert(sizeof(IOI2CRequest) == 124 && alignof(IOI2CRequest) == 4,
               "Unexpected IOI2CRequest layout");
@@ -67,6 +81,9 @@ const char *ownerKey="DisplayBrightnessProbeRange";
 const char *simKey="DisplayBrightnessProbeSimulated";
 const char *paths[]={"/System/Library/Extensions/IOGraphicsFamily.kext/IOGraphicsFamily"};
 KernelPatcher::KextInfo graphics={"com.apple.iokit.IOGraphicsFamily",paths,1,{true},{},0};
+const char *hidPaths[]={"/System/Library/Extensions/IOHIDFamily.kext/IOHIDFamily"};
+KernelPatcher::KextInfo hidFamily={"com.apple.iokit.IOHIDFamily",hidPaths,1,{true},{},0};
+bool keyboardControlRequested=false;
 bool enabled(){return __atomic_load_n(&routesReady,__ATOMIC_ACQUIRE) && uiRequested;}
 bool hasClass(IORegistryEntry *s,const char *name){
  if(!s)return false;
@@ -149,6 +166,7 @@ struct FrameScope {
 void publish(IOService *,UInt32);
 void publishEDMMarker(IOService *);
 #include "HardwareWorker.inc"
+#include "KeyControl.inc"
 bool number(OSDictionary *d,const char *key,UInt32 value){
  OSNumber *n=OSNumber::withNumber(value,32);if(!n)return false;
  bool ok=d->setObject(key,n);n->release();return ok;
@@ -227,6 +245,14 @@ bool update(IOService *s){
     if(dbboot::publishesBrightness(hardwareRequested,bootSettings.getOnly)){
      if(brightnessProvider(s)==dbhw::BrightnessProvider::Foreign){
       s->removeProperty(ownerKey);s->removeProperty(simKey);
+     }else{
+      // Publish a provisional brightness control before the startup DDC probe.
+      // CoreBrightness scans displays early in boot; the probe is intentionally
+      // deferred until display updates settle, so publishing only after a
+      // successful probe makes CoreBrightness miss the display and never
+      // create its brightness module. The probe later replaces this value with
+      // the hardware readback (syncVerifiedState).
+      publish(s,100);
      }
      publishEDMMarker(s);
     }
@@ -336,6 +362,9 @@ void begin(){
    dbboot::applyNumeric(bootSettings,option,value);
  }
  uiRequested=true;
+ // The IOHIDSystem layout used here is the Sequoia (15.x) layout.
+ keyboardControlRequested=hardwareRequested && !bootSettings.getOnly && !checkKernelArgument("-dbnokey") &&
+  kernel==KernelVersion::Sequoia;
  bool publishEnabled=dbboot::publishesBrightness(hardwareRequested,bootSettings.getOnly);
  edmRequested=publishEnabled && !checkKernelArgument("-dbnoedm");
  modeRefreshRequested=publishEnabled && checkKernelArgument("-dbhdr");
@@ -365,6 +394,10 @@ void begin(){
  routeState("registering-callback");
  auto e=lilu.onKextLoad(&graphics,1,loaded);
  if(e!=LiluAPI::Error::NoError)routeState("callback-registration-failed");
+ if(keyboardControlRequested){
+  auto ke=lilu.onKextLoad(&hidFamily,1,hidLoaded);
+  if(ke!=LiluAPI::Error::NoError)routeState("keyboard-callback-registration-failed");
+ }
  IOLog("DisplayBrightness: callback registration=%u uiProbe=%d\n",static_cast<unsigned>(e),uiRequested);
 }
 const char *disableArgs[]={"-dboff"};

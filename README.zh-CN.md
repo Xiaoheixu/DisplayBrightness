@@ -4,6 +4,12 @@
 
 DisplayBrightness 是通过 OpenCore 加载的 Lilu 插件，为兼容的外接显示器提供 macOS 原生亮度控制。你可以用「系统设置 → 显示器」、控制中心或键盘亮度键，通过 DDC/CI 调节显示器的实际硬件亮度。日常使用只需 DisplayBrightness 和 Lilu 两个 kext，无需配套 App 或后台服务。
 
+## 0.0.50 修改版更新
+
+- 在启动 DDC 探测前先发布临时的合成亮度控制，让 CoreBrightness 在启动扫描时识别显示器；探测完成后用硬件回读值更新。
+- 增加 Sequoia（x86_64）驱动内亮度键探测/hook；显示器被识别后，按键通常由系统原生亮度路径处理。
+- 键盘 hook 使用 Sequoia 的 IOHIDSystem 布局；其他受支持的 macOS 版本沿用原生按键路径。
+
 ## 0.0.45 更新
 
 - 显示更新期间及结束后两秒延后 DDC，保留最新亮度目标，恢复时重新读取硬件。

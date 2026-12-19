@@ -4,6 +4,12 @@
 
 DisplayBrightness is an OpenCore-loaded Lilu plugin that adds native macOS brightness control to compatible external monitors. Use **System Settings → Displays**, **Control Center**, or the system brightness keys to adjust the monitor's hardware brightness through DDC/CI. Normal operation requires only the kext and Lilu.
 
+## Changes in 0.0.50 (modified build)
+
+- Publishes a provisional synthetic brightness control before the startup DDC probe, so CoreBrightness recognises the display during its boot scan. The startup probe replaces the value with the hardware readback.
+- Adds a Sequoia (x86_64) driver-side brightness-key probe/hook. The system's native brightness-key path normally handles the keys once the display is recognised.
+- The keyboard hook uses the Sequoia IOHIDSystem layout; other supported macOS versions use the native key path.
+
 ## Changes in 0.0.45
 
 - Defers DDC during display updates and for two seconds afterward, retaining the latest target and requiring a fresh read on resume.

@@ -1,3 +1,8 @@
+# DisplayBrightness 0.0.50 (modified build)
+
+- Early synthetic brightness publication before the startup DDC probe, so CoreBrightness recognises displays during its boot scan; the probe replaces the value with the hardware readback.
+- Sequoia (x86_64) driver-side brightness-key probe/hook (diagnostic).
+
 # DisplayBrightness 0.0.45
 
 ## Fixed
